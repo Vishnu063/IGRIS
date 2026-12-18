@@ -29,6 +29,7 @@ class MissionControl:
     """One bounded worker; only it mutates ChatService's process-local missions."""
     owner='owner'
     def __init__(self,state,*,remember=False,tools_config=None,enable_specialists=False,enable_n8n=False,ops_instance=None,enable_mem0=False,backend_factory=DockerHermesAdapter,foreground=None,ops_mode='manual'):
+        if enable_n8n:raise Denied('n8n is excluded from single-task architecture; quarantine remains enforced.')
         from .foreground import default_foreground
         self.foreground=foreground if foreground is not None else default_foreground()
         self.wake=threading.Event();self.native_voice=None
@@ -54,7 +55,6 @@ class MissionControl:
         from .specialists.live import LiveSpecialists
         self.specialists=LiveSpecialists(enabled=enable_specialists)
         if enable_specialists:profiles.append(self.specialists.registration());permissions.add(Permission.SPECIALIST);self.components['specialists']['status']='enabled_on_request'
-        if enable_n8n:raise Denied('n8n is excluded from single-task architecture; quarantine remains enforced.')
         from .integrations.catalog import default_catalog
         self.integrations=default_catalog(ops_instance=ops_instance,ops_mode=ops_mode)
         if ops_instance:
@@ -444,7 +444,10 @@ def main():
     parser=argparse.ArgumentParser(description='Manually start local authenticated Mission Control; no public bind or automatic restart.')
     parser.add_argument('--remember',action='store_true',required=True);parser.add_argument('--accounts-file',type=Path,required=True);parser.add_argument('--state-dir',type=Path,default=ROOT/'runtime/chat');parser.add_argument('--port',type=int,default=8765)
     parser.add_argument('--tools-config',type=Path);parser.add_argument('--enable-specialists',action='store_true');parser.add_argument('--enable-n8n',action='store_true',help='Unsupported; retained solely to reject old startup requests.');parser.add_argument('--ops-mode',choices=('manual','on_demand','monitoring'),default='manual');parser.add_argument('--enable-mem0',action='store_true');targets=parser.add_mutually_exclusive_group();targets.add_argument('--ops-instance',type=Path);targets.add_argument('--ops-demo',action='store_true',help='Explicitly create a disposable local monitoring target, removed on dashboard exit.')
-    args=parser.parse_args();raw=json.loads(private_file(args.accounts_file).read_text());accounts={key:tuple(value) for key,value in raw.items()}
+    args=parser.parse_args()
+    if args.enable_n8n:
+        parser.error('n8n is quarantined. Remove --enable-n8n to start Mission Control.')
+    raw=json.loads(private_file(args.accounts_file).read_text());accounts={key:tuple(value) for key,value in raw.items()}
     from .dashboard import make_server
     server=None;control=None;fixture=None
     try:

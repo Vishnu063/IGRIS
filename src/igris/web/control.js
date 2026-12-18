@@ -11,12 +11,25 @@ function summary(view){const rows=[
 'Specialist: '+(view.components.specialists.active||view.components.specialists.status.replaceAll('_',' ')),
 'Foreground: '+view.foreground.state.replaceAll('_',' '),
 'Ops Pilot: '+(view.components.ops_pilot.lifecycle?.status||view.components.ops_pilot.status).replaceAll('_',' ')+(view.components.ops_pilot.mode?' ('+view.components.ops_pilot.mode.replaceAll('_',' ')+')':'')+((view.components.ops_pilot.last_result?.observation?.health||view.components.ops_pilot.last_result?.health)?'; last probe '+(view.components.ops_pilot.last_result.observation?.health||view.components.ops_pilot.last_result.health):''),
-'Voice: manual interface not connected; text chat available',
+'Voice: separate native interface. Text chat requires a prepared Hermes runtime.',
 'Stored conversations: '+view.memory.session_count,
 'Free runtime storage: '+(view.resources.disk_free_bytes/(1024**3)).toFixed(1)+' GiB'];
 if(view.components.ops_pilot.observed_at)rows.push('Last Ops check: '+new Date(view.components.ops_pilot.observed_at*1000).toLocaleString());
 byId('overview').replaceChildren(...rows.map(text=>{const item=document.createElement('li');item.textContent=text;return item;}));}
-function taskSummary(jobs){byId('task-summary').replaceChildren(...jobs.slice(-8).reverse().map(job=>{const item=document.createElement('li');item.textContent=(job.review?.action?.operation||job.kind)+': '+(job.task?.status||job.status).replaceAll('_',' ');return item;}));}
+function taskSummary(jobs) {
+  const items = jobs.slice(-8).reverse().map(job => {
+    const item = document.createElement('li');
+    const blocked = job.status === 'blocked';
+    const status = blocked ? job.status : (job.task?.status || job.status);
+    const operation = job.review?.action?.operation || job.kind;
+    item.textContent = operation + ': ' + status.replaceAll('_', ' ');
+    if (blocked && job.kind === 'chat' && job.result?.mission?.message) {
+      item.textContent += ' — ' + job.result.mission.message;
+    }
+    return item;
+  });
+  byId('task-summary').replaceChildren(...items);
+}
 
 let factFingerprint='';
 async function renderFacts(){const enabled=state.memory.semantic_backend!=='disabled';byId('facts-panel').hidden=!enabled;if(!enabled||!session)return;show('fact-status','Lookup backend: '+state.memory.semantic_backend.replaceAll('_',' '));const result=await api('/api/facts/'+session);const fingerprint=JSON.stringify([session,result.facts]);if(fingerprint===factFingerprint)return;factFingerprint=fingerprint;const parent=byId('facts');parent.replaceChildren();for(const fact of result.facts){const article=document.createElement('article');article.className='approval';const title=document.createElement('p');title.textContent=fact.classification+': '+fact.text;const evidence=document.createElement('p');evidence.textContent='Evidence: '+(fact.evidence||'Not verified');const label=document.createElement('label');label.textContent='Proposed correction (invalidates previous factual evidence)';const edit=document.createElement('textarea');edit.maxLength=512;edit.value=fact.text;label.append(edit);article.append(title,evidence,label);for(const kind of ['correct','delete']){const button=document.createElement('button');button.textContent=kind==='correct'?'Prepare correction':'Prepare deletion';button.addEventListener('click',async()=>{try{const argumentsValue={kind,conversation_id:session,id:fact.id,revision:fact.revision};if(kind==='correct')argumentsValue.text=edit.value;await api('/api/prepare',{operation:'memory.manage',arguments:argumentsValue});show('message','Memory change queued for exact approval.');}catch(error){report(error);}});article.append(button);}parent.append(article);}}
@@ -34,7 +47,7 @@ byId('specialist').addEventListener('submit',async event=>{event.preventDefault(
 for(const [id,action] of [['ops-start','start'],['ops','monitor'],['ops-stop','stop']])byId(id).addEventListener('click',async()=>{try{const ops=state.components.ops_pilot;if(!ops.target_container_id)throw new Error('No approved disposable Ops target configured.');await api('/api/prepare',{operation:'ops.lifecycle',arguments:{action,container_id:ops.target_container_id,mode:ops.mode}});show('message','Component action queued for exact owner review.');}catch(error){report(error);}});
 byId('cancel-task').addEventListener('click',async()=>{try{const active=state.foreground.active;if(!active)throw new Error('No foreground task is active.');await api('/api/cancel',{task_id:active.task_id});show('message','Cancellation requested; waiting for verified cleanup.');await refresh();}catch(error){report(error);}});
 byId('stop').addEventListener('click',async()=>{try{await api('/api/stop',{});show('message','Stop requested. Wait for stopped status; restart is manual.');await refresh();}catch(error){report(error);}});
-byId('logout').addEventListener('click',async()=>{try{await api('/api/logout',{});loggedOut=true;clearTimeout(pollTimer);retryIds.clear();document.getElementById('owner').hidden=true;for(const id of ['jobs','errors','audit','facts'])byId(id).replaceChildren();for(const id of ['prompt','context','fact-text','fact-evidence'])byId(id).value='';byId('history').replaceChildren();byId('approvals').replaceChildren();show('status','Logged out. Owned work is stopping. Restart IGRIS manually to sign in again.');state=null;session=null;}catch(error){report(error);}});
+byId('logout').addEventListener('click',async()=>{try{await api('/api/logout',{});loggedOut=true;clearTimeout(pollTimer);retryIds.clear();document.getElementById('owner').hidden=true;for(const id of ['jobs','errors','audit','facts','task-summary'])byId(id).replaceChildren();for(const id of ['prompt','context','fact-text','fact-evidence'])byId(id).value='';byId('history').replaceChildren();byId('approvals').replaceChildren();show('status','Logged out. Owned work is stopping. Restart IGRIS manually to sign in again.');state=null;session=null;}catch(error){report(error);}});
 let pollTimer=null;
 function schedule(){clearTimeout(pollTimer);if(loggedOut)return;const active=state?.foreground?.active||state?.jobs?.some(job=>['queued','running','awaiting_approval'].includes(job.status));pollTimer=setTimeout(()=>{if(!document.hidden)refresh();else schedule();},active?2000:10000);}
 refresh();
