@@ -1,5 +1,44 @@
 # IGRIS — Personal AI Assistant
 
+## Start here
+
+On a Mac with Python 3.11 or newer, double-click **Start-IGRIS.command** in this checkout.
+You can also run **`python3 start.py`** in Terminal from the repository folder.
+The menu checks local files, lists missing components and lets you choose one action.
+Press Enter to leave. Opening the menu starts no services and records no audio.
+
+| Goal | Shortcut | What to expect |
+| --- | --- | --- |
+| Check this computer | `python3 start.py status` | Local inventory only. It cannot confirm inference or audio quality. |
+| Explore the 15 roles | `python3 start.py roles` | Available offline, including DevOps and incident response. |
+| Set up this computer | `python3 start.py setup` | Choose one preparation step. Existing Mac users should inspect the VM first. |
+| Use chat and specialists | `python3 start.py start` | Starts a prepared private dashboard at http://127.0.0.1:8765. Chat history is stored locally. |
+| Check Apple speech support | `python3 start.py voices` | Requires the locally built Mac voice helper. |
+| Ask in Hindi | `python3 start.py voice hi` | In a second terminal, press Enter when ready to record for five seconds. |
+| Type in Marathi | `python3 start.py text mr` | Uses the running dashboard without microphone or playback. |
+| Try Ops Pilot | `python3 start.py ops` | Creates a disposable Docker application on a prepared Linux x86-64 host. Approve a read-only probe. |
+
+**Mac setup.** If you previously booted the private VM, choose Setup → Inspect existing VM.
+Review the [Mac instructions](docs/delivery/native-mac-guide.md) before changing its policy.
+Preserve existing files. Skip completed installation steps. Use a clean Git checkout for
+guest bootstrap. Keep the dashboard terminal open. Sign in as `owner` with the private
+account file shown locally. Never share the file. Select New conversation for chat,
+or choose one specialist, describe your task and review the proposed action.
+A guest acceptance receipt is required. A changed guest checkout requires verification again.
+
+For speech or typed input choose `en` (English), `hi` (Hindi) or `mr` (Marathi).
+Voice uses installed Apple on-device recognition and synthesis. If unavailable,
+use `text` with the same language. A typed question still requires working Hermes.
+
+**Linux setup.** Follow the [Hermes preparation guide](integrations/hermes-inference/README.md)
+for inference. Ops runs separately. Follow the [Ops guide](docs/integrations/ops-lifecycle.md)
+for the pinned client, source and images. To use an authorized disposable target instead
+of the demo, run `python3 start.py ops --instance /absolute/private/instance.json`.
+The two launch modes share port 8765, so close one before starting the other.
+These commands do not install Docker or expose a remote Docker endpoint.
+
+## Implementation history
+
 IGRIS is a cloud-first development prototype for software, automation, business
 planning and DevOps work with a restricted independent execution broker.
 

@@ -16,6 +16,23 @@ function summary(view){const rows=[
 'Free runtime storage: '+(view.resources.disk_free_bytes/(1024**3)).toFixed(1)+' GiB'];
 if(view.components.ops_pilot.observed_at)rows.push('Last Ops check: '+new Date(view.components.ops_pilot.observed_at*1000).toLocaleString());
 byId('overview').replaceChildren(...rows.map(text=>{const item=document.createElement('li');item.textContent=text;return item;}));}
+function featureControls(view) {
+  const enabled = view.components.specialists.status !== 'disabled';
+  byId('specialist').hidden = !enabled;
+  show('role-help', enabled
+    ? 'Choose a role, describe the task and review the request. Specialists advise only.'
+    : 'For advisory roles, use python3 start.py start on a prepared host.');
+  const ops = view.components.ops_pilot;
+  const available = Boolean(ops.target_container_id);
+  const onDemand = ops.mode === 'on_demand';
+  byId('ops').hidden = !available;
+  byId('ops-start').hidden = byId('ops-stop').hidden = !available || onDemand;
+  show('ops-help', !available
+    ? 'Use python3 start.py ops on a prepared Linux x86-64 host for a disposable demo.'
+    : onDemand ? 'Approve one read-only probe. The connector stops after the check.'
+    : 'Approve the connector start, then approve each read-only probe separately.');
+  byId('mode').querySelector('option[value="tools"]').disabled = !view.guardian.tools_profile_configured;
+}
 function taskSummary(jobs) {
   const items = jobs.slice(-8).reverse().map(job => {
     const item = document.createElement('li');
@@ -37,7 +54,7 @@ function report(error){show('message',error.message||String(error));}
 async function history(){if(!session||pendingHistory)return;pendingHistory=true;try{const result=await api('/api/history/'+session);byId('history').replaceChildren();for(const row of result.history){const node=document.createElement('p');node.className='message';node.textContent=row.role+': '+row.content;byId('history').append(node);}}catch(error){report(error);}finally{pendingHistory=false;}}
 function renderApprovals(){const parent=byId('approvals');parent.replaceChildren();for(const pending of state.pending_approvals||[]){const review=pending.review;const box=document.createElement('div');box.className='approval';const details=document.createElement('pre');details.textContent=JSON.stringify({decision_deadline:new Date(pending.decision_deadline_unix*1000).toISOString(),review},null,2);const label=document.createElement('label');label.textContent='Digest confirmation: '+review.action_sha256.slice(0,12);const input=document.createElement('input');input.autocomplete='off';input.maxLength=12;label.append(input);box.append(details,label);for(const approve of [true,false]){const button=document.createElement('button');button.textContent=approve?'Approve exact action':'Reject';button.addEventListener('click',async()=>{try{await api('/api/decision',{mission_id:review.mission_id,source:pending.source,approve,action_sha256:review.action_sha256,confirmation:input.value});show('message','Decision queued.');await refresh();}catch(error){report(error);}});box.append(button);}parent.append(box);}}
 let approvalFingerprint='';
-async function refresh(){if(loggedOut)return;try{const nextState=await api('/api/state');if(loggedOut)return;state=nextState;const {csrf,jobs,errors,audit,tool_audit,sessions,pending_approvals,specialist_choices,...publicStatus}=state;show('status',publicStatus);summary(publicStatus);const owner=Boolean(csrf);byId('owner').hidden=!owner;byId('stop').hidden=!owner;byId('logout').hidden=!owner;if(!owner)return;show('jobs',jobs);taskSummary(jobs);show('errors',errors.length?errors:'No recorded errors.');show('audit',{actions:audit,tools:tool_audit});const chooser=byId('session');if(JSON.stringify([...chooser.options].map(o=>o.value))!==JSON.stringify(sessions.map(s=>s.id))){chooser.replaceChildren(...sessions.map(row=>{const option=document.createElement('option');option.value=row.id;option.textContent=row.id;return option;}));if(!sessions.some(s=>s.id===session))session=sessions[0]?.id||null;chooser.value=session||'';}
+async function refresh(){if(loggedOut)return;try{const nextState=await api('/api/state');if(loggedOut)return;state=nextState;const {csrf,jobs,errors,audit,tool_audit,sessions,pending_approvals,specialist_choices,...publicStatus}=state;show('status',publicStatus);summary(publicStatus);const owner=Boolean(csrf);byId('owner').hidden=!owner;byId('stop').hidden=!owner;byId('logout').hidden=!owner;if(!owner)return;featureControls(publicStatus);show('jobs',jobs);taskSummary(jobs);show('errors',errors.length?errors:'No recorded errors.');show('audit',{actions:audit,tools:tool_audit});const chooser=byId('session');if(JSON.stringify([...chooser.options].map(o=>o.value))!==JSON.stringify(sessions.map(s=>s.id))){chooser.replaceChildren(...sessions.map(row=>{const option=document.createElement('option');option.value=row.id;option.textContent=row.id;return option;}));if(!sessions.some(s=>s.id===session))session=sessions[0]?.id||null;chooser.value=session||'';}
 if(!byId('role').options.length)for(const choice of specialist_choices){const option=document.createElement('option');option.value=choice.role;option.textContent=choice.role+' — '+choice.focus;byId('role').append(option);}
 const fingerprint=JSON.stringify(pending_approvals);if(fingerprint!==approvalFingerprint){renderApprovals();approvalFingerprint=fingerprint;}await history();await renderFacts();}catch(error){report(error);}finally{schedule();}}
 byId('new').addEventListener('click',async()=>{try{const result=await api('/api/session',{});session=result.conversation_id;await refresh();byId('session').value=session;}catch(error){report(error);}});

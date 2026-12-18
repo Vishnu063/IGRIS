@@ -145,6 +145,12 @@ def perform(args,root):
     if args.action=='bootstrap-guest':
         if not args.allow_downloads or not re.fullmatch('[a-f0-9]{40}',args.commit or ''):raise Blocked('Explicit --allow-downloads and an exact reviewed --commit are required for guest packages/model.')
         return subprocess.run(shell+['bash','-s','--',args.commit],input=(ROOT/'packaging/macos/bootstrap_guest.sh').read_bytes(),env=env,check=False).returncode
+    if args.action=='create-accounts':
+        # Neither helper replaces existing credentials or workspace files.
+        script=('cd IGRIS && test ! -e runtime/guardian-demo && '
+                'python3 scripts/create_dashboard_accounts.py --output runtime/mission-control/accounts.json && '
+                'python3 scripts/create_guardian_test_workspace.py --require-approvals')
+        return subprocess.run(shell+['sh','-c',script],env=env,check=False).returncode
     if args.action=='prepare-runtime':
         if not args.allow_downloads:raise Blocked('Explicit --allow-downloads required for native guest packages/model.')
         return subprocess.run(shell+['sg','docker','-c','python3 IGRIS/scripts/prepare_arm64_runtime.py --allow-downloads'],env=env,check=False).returncode
@@ -190,6 +196,8 @@ def perform(args,root):
             subprocess.run(shell+['sudo','systemctl','start','docker.service'],env=env,check=True)
             subprocess.run(shell+['sg','docker','-c','python3 IGRIS/scripts/verify_native_guest.py --check'],env=env,check=True)
             script='cd IGRIS && PYTHONPATH=src exec python3 -m igris.mission_control --remember --accounts-file runtime/mission-control/accounts.json --tools-config runtime/guardian-demo/tools.json'
+            if getattr(args,'specialists',False):
+                script+=' --enable-specialists'
             return subprocess.run(shell+['sg','docker','-c',script],env=env,check=False).returncode
         finally:
             # Release dedicated VM RAM after terminal shutdown/startup failure.

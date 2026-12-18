@@ -81,15 +81,17 @@ def vm_command(root,action):
 
 def main():
  parser=argparse.ArgumentParser(description='Read-only plan by default; no actual Mac installation is authorized by this package.')
- parser.add_argument('action',choices=('plan','preflight','configure','start-vm','stop-vm','start','uninstall','install-lima','uninstall-lima','bootstrap-guest','prepare-runtime','verify-guest','export-accounts','measure','inspect-vm','migrate-vm'));parser.add_argument('--allow-changes',action='store_true',help='Use only after separate owner authorization on the actual Mac.')
+ parser.add_argument('action',choices=('plan','preflight','configure','start-vm','stop-vm','start','uninstall','install-lima','uninstall-lima','bootstrap-guest','prepare-runtime','create-accounts','verify-guest','export-accounts','measure','inspect-vm','migrate-vm'));parser.add_argument('--allow-changes',action='store_true',help='Use only after separate owner authorization on the actual Mac.')
  parser.add_argument('--allow-downloads',action='store_true');parser.add_argument('--commit',help='Exact reviewed source SHA for a fresh guest clone.')
+ parser.add_argument('--specialists',action='store_true',help='Offer advisory roles on the verified dashboard. Each request needs approval.')
  args=parser.parse_args()
+ if args.specialists and args.action!='start':parser.error('--specialists is only valid with start.')
  if args.action=='plan':print(json.dumps(inventory(),indent=2));return 0
  native_gate()
  if args.action=='preflight':print(json.dumps(inventory(),indent=2));return 2
  if not args.allow_changes and args.action not in ('measure','inspect-vm'):raise Blocked('Later explicit Mac authorization and --allow-changes required.')
  root=Path.home()/'Library'/'Application Support'/'IGRIS'
- if args.action in ('install-lima','uninstall-lima','bootstrap-guest','prepare-runtime','verify-guest','export-accounts','start','measure','inspect-vm','migrate-vm'):
+ if args.action in ('install-lima','uninstall-lima','bootstrap-guest','prepare-runtime','create-accounts','verify-guest','export-accounts','start','measure','inspect-vm','migrate-vm'):
   from mac_vm import perform
   return perform(args,root)
  if args.action in ('configure','start-vm'):
