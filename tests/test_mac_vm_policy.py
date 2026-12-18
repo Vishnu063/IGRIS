@@ -81,7 +81,9 @@ runpy.run_path(sys.argv[0],run_name='__main__')
                 self.assertEqual(instance['status'], 'Stopped')
                 if fail:
                     raise subprocess.CalledProcessError(1, command)
-                instance['config'].pop('rosetta')
+                instance['config'].pop('rosetta', None)
+                instance['config'].setdefault('vmOpts', {}).setdefault('vz', {})['rosetta'] = {
+                    'enabled': False, 'binfmt': False}
                 instance['config']['portForwards'][0]['proto'] = 'tcp'
                 instance['config']['portForwards'][1].update(
                     guestIP='0.0.0.0', guestIPMustBeZero=False, proto='any')
@@ -92,6 +94,44 @@ runpy.run_path(sys.argv[0],run_name='__main__')
                 self.fail('Unreviewed simulated command '+repr(command))
             return subprocess.CompletedProcess(command, 0)
         return calls, run
+
+    def test_old_layout_can_be_inspected_and_migrated_but_never_started(self):
+        for layout in (None, {}, {'vz': {}}, {'vz': {'rosetta': {'enabled': False}}}):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as folder:
+                root, instance = self.setup_original(folder)
+                config = instance['config']
+                config.pop('vmOpts')
+                if layout is not None:
+                    config['vmOpts'] = copy.deepcopy(layout)
+                with self.assertRaises(Blocked):
+                    validate_instance(instance, root)
+                calls, run = self.simulated_lima(root, instance)
+                with patch.object(policy, 'read_instance', side_effect=lambda *a: copy.deepcopy(instance)), \
+                        patch.object(policy.subprocess, 'run', side_effect=run):
+                    report = policy.inspect_policy('limactl-fixture', {}, root)
+                    self.assertEqual(report['policy'], 'BLOCKED_REQUIRES_MIGRATION')
+                    self.assertTrue(report['recognized_original_yaml'])
+                    self.assertIsNone(report['effective_rosetta']['binfmt'])
+                    self.assertIs(report['legacy_rosetta']['enabled'], False)
+                    self.assertEqual(calls, [])
+                    result = policy.migrate_policy('limactl-fixture', {}, root)
+                self.assertEqual(result['policy'], 'PASS')
+                self.assertEqual(instance['status'], 'Stopped')
+                self.assertEqual([cmd[1] for cmd in calls], ['stop', 'edit'])
+                self.assertEqual((root/'vm-state/igris/disk').read_bytes(), b'preserve guest disk')
+
+    def test_legacy_inspection_never_accepts_active_or_malformed_rosetta(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, instance = self.setup_original(folder)
+            for key in ('enabled','binfmt'):
+                for value in (True, 'false', 0):
+                    for old in (True, False):
+                        config = copy.deepcopy(instance)
+                        data = config['config']
+                        flags = data['rosetta'] if old else data['vmOpts']['vz']['rosetta']
+                        flags[key] = value
+                        with self.assertRaises(Blocked):
+                            validate_instance(config, root, legacy=True)
 
     def test_original_policy_is_blocked_until_explicit_migration(self):
         with tempfile.TemporaryDirectory() as folder:

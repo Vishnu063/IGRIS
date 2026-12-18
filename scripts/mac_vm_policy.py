@@ -71,6 +71,9 @@ def inspect_policy(binary, env, root):
     validate_instance(instance, root, legacy=True)
     config = instance['config']
     path = Path(root)/'vm-state/igris/lima.yaml'
+    raw = private_read(path)
+    original = raw == (PACKAGE/'migrations/lima-v1.yaml').read_bytes()
+    modern = config.get('vmOpts', {}).get('vz', {}).get('rosetta', {})
     try:
         validate_instance(instance, root)
         policy = 'PASS'
@@ -80,9 +83,10 @@ def inspect_policy(binary, env, root):
         'status': instance.get('status'), 'arch': instance['arch'],
         'vm_type': instance['vmType'], 'cpus': instance['cpus'],
         'memory_bytes': instance['memory'], 'disk_bytes': instance['disk'],
-        'configuration_sha256': hashlib.sha256(private_read(path)).hexdigest(),
-        'recognized_original_yaml': digest(path) == digest(PACKAGE/'migrations/lima-v1.yaml'),
-        'effective_rosetta': {key: config['vmOpts']['vz']['rosetta'].get(key)
+        'configuration_sha256': hashlib.sha256(raw).hexdigest(),
+        'recognized_original_yaml': original,
+        'legacy_rosetta': {key: config.get('rosetta', {}).get(key) for key in ('enabled', 'binfmt')},
+        'effective_rosetta': {key: modern.get(key)
                              for key in ('enabled', 'binfmt')},
         'policy': policy, 'host_mounts': len(config.get('mounts', [])),
         'forwards': [{key: row.get(key) for key in
@@ -139,7 +143,7 @@ def migrate_policy(binary, env, root):
             raise Blocked('Unexpected VM state after policy edit; review required.')
         expected = copy.deepcopy(stopped['config'])
         expected.pop('rosetta', None)
-        expected['vmOpts']['vz']['rosetta'] = {'enabled': False, 'binfmt': False}
+        expected.setdefault('vmOpts', {}).setdefault('vz', {})['rosetta'] = {'enabled': False, 'binfmt': False}
         expected['portForwards'][0]['proto'] = 'tcp'
         expected['portForwards'][1].update(guestIP='0.0.0.0', guestIPMustBeZero=False, proto='any')
         actual = copy.deepcopy(updated['config'])

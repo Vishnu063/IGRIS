@@ -9,9 +9,21 @@ def validate_instance(instance,root, *, legacy=False):
     expected={'name':'igris','arch':'aarch64','vmType':'vz','cpus':2,'memory':4*1024**3,'disk':24*1024**3,'dir':str(Path(root)/'vm-state/igris')}
     if any(instance.get(k)!=v for k,v in expected.items()) or instance.get('errors') or instance.get('autoStartedIdentifier'):raise Blocked('Dedicated native VZ instance/resource identity differs; no emulation or autostart accepted.')
     if any(config.get(key) for key in ('mounts','provision','copyToHost','additionalDisks','blockDevices')):raise Blocked('Host sharing or unreviewed provisioning denied.')
-    rosetta=config.get('vmOpts',{}).get('vz',{}).get('rosetta',{})
-    if any(rosetta.get(key) is not False for key in ('enabled','binfmt')):raise Blocked('Effective vmOpts.vz Rosetta/emulation must be explicitly disabled.')
-    if any(value is not False and value is not None for value in config.get('rosetta',{}).values()):raise Blocked('Conflicting deprecated Rosetta settings denied.')
+    # The shipped v1 YAML used top-level rosetta. Its missing vmOpts tree
+    # must not prevent inspection, but never qualifies the guest for startup.
+    node = config
+    for key in ('vmOpts', 'vz', 'rosetta'):
+        node = node.get(key, {})
+        if type(node) is not dict:
+            raise Blocked('Malformed VM options. Existing VM preserved.')
+    old = config.get('rosetta', {})
+    if type(old) is not dict:
+        raise Blocked('Malformed legacy Rosetta configuration.')
+    for settings in (node, old):
+        if any(value is not False and value is not None for value in settings.values()):
+            raise Blocked('Rosetta is enabled or has an unexpected value. Existing VM preserved.')
+    if not legacy and any(node.get(key) is not False for key in ('enabled', 'binfmt')):
+        raise Blocked('Effective vmOpts.vz Rosetta/emulation must be explicitly disabled.')
     if config.get('ssh',{}).get('forwardAgent') is not False or config.get('ssh',{}).get('forwardX11') is not False:raise Blocked('Agent/X11 forwarding denied.')
     if config.get('containerd',{}).get('system') is not False or config.get('containerd',{}).get('user') is not False:raise Blocked('Unrequested containerd services denied.')
     forwards=config.get('portForwards',[])
