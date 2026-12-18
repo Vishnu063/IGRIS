@@ -165,6 +165,8 @@ def perform(args,root):
         return subprocess.run(shell+['sh','-c',script],env=env,check=False).returncode
     if args.action=='prepare-runtime':
         if not args.allow_downloads:raise Blocked('Explicit --allow-downloads required for native guest packages/model.')
+        # Guest autostart is disabled. A retry may follow a VM restart.
+        subprocess.run(shell+['sudo','systemctl','start','docker.service'],env=env,check=True,timeout=90)
         return subprocess.run(shell+['sg','docker','-c','python3 IGRIS/scripts/prepare_arm64_runtime.py --allow-downloads'],env=env,check=False).returncode
     if args.action=='verify-guest':
         samples=[measure_host(instance)];process=subprocess.Popen(shell+['sg','docker','-c','python3 IGRIS/scripts/verify_native_guest.py'],env=env)

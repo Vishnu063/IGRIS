@@ -1,6 +1,7 @@
 """One explicit Mac installation followed by verified, foreground-only launches."""
 import http.client
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -39,7 +40,27 @@ def step(action, *args):
         raise Blocked(f'{action} did not complete. Existing files are preserved. Review the message above.')
 
 
-def guest_state(binary, env, commit):
+# Only upgrade the clean, detached guest that stopped at the old ARM64 build.
+BUILD_FAILURE_REVISION = '4d2244d7d400bd8c10d85f9412368f75d6f90506'
+UPGRADE = """
+from pathlib import Path
+import subprocess, sys, re
+p=Path.home()/'IGRIS'
+old,new=sys.argv[1:]
+if p.is_symlink() or not all(re.fullmatch('[a-f0-9]{40}',v) for v in (old,new)):
+    raise SystemExit(2)
+def git(*args):
+    return subprocess.check_output(['git','-C',str(p),*args],text=True,timeout=120).strip()
+if git('rev-parse','HEAD')!=old or git('rev-parse','--abbrev-ref','HEAD')!='HEAD' or git('status','--porcelain'):
+    raise SystemExit('Guest checkout has changed. Nothing overwritten.')
+git('fetch','--no-tags','https://github.com/Vishnu063/IGRIS.git',new)
+if git('rev-parse','FETCH_HEAD')!=new or git('rev-parse',new+'^')!=old:
+    raise SystemExit('Unexpected guest update. Files preserved.')
+git('checkout','--detach','--no-overwrite-ignore',new)
+"""
+
+
+def guest_state(binary, env, commit, *, repair=False):
     info = inspect_instance(binary,env,HOME)
     if info['status'] != 'Running':
         raise Blocked('The dedicated VM is not running.')
@@ -48,11 +69,21 @@ def guest_state(binary, env, commit):
     data = json.loads(raw)
     if data == {}:
         return data
-    if (not isinstance(data,dict) or data.get('commit') != commit or
+    if (not isinstance(data,dict) or
             set(data) != {'commit','partial','prepared','accounts','tools','receipt'} or
             any(type(v) is not bool for k,v in data.items() if k!='commit')):
         raise Blocked('The guest uses another revision or is unrecognized. Its files have been preserved.')
-    if data['partial'] != data['prepared'] or data['accounts'] != data['tools']:
+    interrupted = (data['partial'] and not any(data[k] for k in
+                   ('prepared','accounts','tools','receipt')))
+    if data['commit'] != commit:
+        if not (repair and interrupted and data['commit']==BUILD_FAILURE_REVISION and
+                re.fullmatch('[a-f0-9]{40}',commit)):
+            raise Blocked('Unexpected guest revision. Existing installation preserved.')
+        print('Updating the interrupted guest build to the exact Mac checkout…',flush=True)
+        subprocess.run([binary,'shell','igris','python3','-c',UPGRADE,
+                        BUILD_FAILURE_REVISION,commit],env=env,check=True,timeout=180)
+        return guest_state(binary,env,commit)
+    if (data['partial'] != data['prepared'] and not interrupted) or data['accounts'] != data['tools']:
         raise Blocked('Incomplete guest installation. Review the existing files before continuing.')
     return data
 
@@ -121,6 +152,7 @@ def main():
         return start()
 
     print('This will complete missing steps for the dedicated IGRIS VM and start local chat.')
+    print('A clean guest interrupted by the libgomp1 build will be updated. Verified downloads are reused.')
     print('Downloads may include Lima, Ubuntu, Docker packages and a 1.28 GB model.')
     print('Allow 20 GiB free. The VM uses 4 GiB RAM. Verification may take many minutes.')
     print('Chat history stays in the guest. No paid APIs, microphone or login item.')
@@ -134,7 +166,7 @@ def main():
         step('start-vm')
     command,env=vm_command(HOME,'stop-vm')
     binary=command[0]
-    info=guest_state(binary,env,commit)
+    info=guest_state(binary,env,commit,repair=True)
     if not info:
         step('bootstrap-guest','--allow-downloads','--commit',commit)
         info=guest_state(binary,env,commit)
