@@ -9,7 +9,12 @@ from .guardian.secrets import findings
 
 SOURCE_DIRS = ('src', 'config', 'docs', 'tests', 'scripts', 'workflows', 'integrations', 'vendor', '.github')
 TEXT_SUFFIXES = frozenset({'.py', '.json', '.md', '.toml', '.yaml', '.yml', '.j2', '.js', '.html', '.txt', '.ini', '.cfg'})
-ROOT_FILES = ('README.md', 'THIRD_PARTY_NOTICES.md', 'LICENSE', 'SECURITY.md', '.gitignore', '.gitattributes', '.env.example')
+ROOT_FILES = ('start.py', 'Start-IGRIS.command', 'src/igris/web/control.css',
+              'packaging/macos/Voice-Info.plist', 'packaging/macos/native_voice.swift',
+              'packaging/macos/bootstrap_guest.sh', 'packaging/macos/assets.json',
+              'packaging/macos/guardian-arm64-candidate.json', 'packaging/macos/lima.yaml',
+              'packaging/macos/migrations/lima-v1.yaml', 'integrations/hermes-inference/Dockerfile.arm64',
+              'README.md', 'THIRD_PARTY_NOTICES.md', 'LICENSE', 'SECURITY.md', '.gitignore', '.gitattributes', '.env.example')
 OMIT_DIRS = frozenset({'__pycache__', '.git', '.venv', 'node_modules', 'runtime', 'backups', 'dist', 'build'})
 
 
@@ -49,7 +54,7 @@ def build_bundle(destination, *, source=None):
         for name, data in sorted(entries.items()):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o100600 << 16
+            info.external_attr = (0o100700 if name == 'Start-IGRIS.command' else 0o100600) << 16
             archive.writestr(info, data)
     return manifest
 
