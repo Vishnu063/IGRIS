@@ -30,6 +30,14 @@ CONTROLS = {'non_root': True, 'source_read_only': True, 'external_network_absent
 class RuntimeBusy(AdapterUnavailable): pass
 
 
+class RuntimeAssetsUnavailable(AdapterUnavailable):
+    """Runtime preparation is incomplete or the assets cannot be read."""
+
+
+class DockerUnavailable(AdapterUnavailable):
+    """The managed daemon or its required resource controls are unavailable."""
+
+
 def chat_text(value):
     knowledge_text(value, 4096)
     if len(value.encode('utf-8')) > 8192 or any((ord(c) < 32 and c not in '\n\t') or 127 <= ord(c) <= 159 for c in value):
@@ -122,7 +130,7 @@ class DockerHermesAdapter:
         self.runtime = self.root/'runtime'
         from .native_runtime import profile_path
         self.profile_path = profile_path(self.root)
-        if not self.profile_path.is_file():raise AdapterUnavailable('Native runtime is not prepared; no architecture fallback.')
+        if not self.profile_path.is_file():raise RuntimeAssetsUnavailable('Native runtime is not prepared; no architecture fallback.')
         self.profile = json.loads(self.profile_path.read_text())
 
     def _preflight(self):
@@ -141,8 +149,11 @@ class DockerHermesAdapter:
             path = self.runtime/name
             if path.is_symlink() or not path.resolve().is_relative_to(self.runtime.resolve()): raise ContractError('Unsafe model/runtime asset.')
             sha = hashlib.sha256()
-            with path.open('rb') as source:
-                while chunk := source.read(1024*1024): sha.update(chunk)
+            try:
+                with path.open('rb') as source:
+                    while chunk := source.read(1024*1024): sha.update(chunk)
+            except OSError:
+                raise RuntimeAssetsUnavailable('Required Hermes asset unavailable.') from None
             if sha.hexdigest() != expected: raise ContractError('Runtime asset integrity failure.')
         manifest = json.loads((self.root/'docs/integrations/hermes-source-manifest.json').read_text())
         for name, expected in manifest['local_sha256'].items():
@@ -150,7 +161,10 @@ class DockerHermesAdapter:
             if path.is_symlink() or not path.resolve().is_relative_to(self.root/'vendor/hermes-agent') or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
                 raise ContractError('Copied Hermes source requires review.')
         from .native_runtime import require_daemon_limits
-        require_daemon_limits()
+        try:
+            require_daemon_limits()
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, AdapterUnavailable):
+            raise DockerUnavailable('Managed Docker or required limits unavailable.') from None
 
     @contextmanager
     def _slot(self):

@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from .adapters.contracts import AdapterUnavailable, ContractError
+from .adapters.hermes_chat import DockerUnavailable, RuntimeAssetsUnavailable
 from .adapters.hermes_chat import ChatReply, ChatRequest, DockerHermesAdapter, ToolProposal, chat_text, response_text
 from .controller import MissionController, State, TaskOutcome
 from .conversations import ConversationMemory
@@ -14,6 +15,12 @@ from .guardian.policy import Denied, Permission, Policy
 from .guardian.tools import GuardianTools
 from .guardian.review import ApprovalReviews
 from .guardian.terminal import TerminalReview
+
+
+ASSET_HELP = ('Hermes runtime files are missing or unreadable. Follow the setup guide for '
+              'your platform in integrations/hermes-inference/README.md or docs/delivery/native-mac-guide.md.')
+DOCKER_HELP = ('Check the managed Docker daemon and its cgroup v2 CPU, memory, swap and PID limits. '
+               'Hermes cannot start without enforced limits.')
 
 
 class ChatService:
@@ -76,6 +83,10 @@ class ChatService:
             self.memory.complete(self.owner, conversation, request.request_id, context.mission_id,
                                  text, reply.model_sha256, reply.api_calls, origin=reply.origin)
             return TaskOutcome('success', text, 'real', True)
+        except RuntimeAssetsUnavailable:
+            return TaskOutcome('blocked', ASSET_HELP, 'unverified')
+        except DockerUnavailable:
+            return TaskOutcome('blocked', DOCKER_HELP, 'unverified')
         except AdapterUnavailable:
             return TaskOutcome('blocked', 'Local Hermes runtime unavailable or busy. No simulated fallback used.', 'unverified')
         except Exception:
@@ -314,6 +325,9 @@ if __name__ == '__main__':
     try: raise SystemExit(main())
     except KeyboardInterrupt:
         print('Stopped.', file=sys.stderr); raise SystemExit(130)
+    except (RuntimeAssetsUnavailable, DockerUnavailable) as exc:
+        print(ASSET_HELP if isinstance(exc, RuntimeAssetsUnavailable) else DOCKER_HELP, file=sys.stderr)
+        raise SystemExit(1)
     except (Exception,) as exc:
         print('Chat unavailable ('+type(exc).__name__+'). Check private state and local runtime prerequisites.', file=sys.stderr)
         raise SystemExit(1)

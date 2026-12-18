@@ -1,4 +1,5 @@
 """Local SQLite/security tests. Backend fixtures are NOT live inference evidence."""
+import hashlib
 import json
 import os
 import subprocess
@@ -6,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
@@ -118,6 +120,44 @@ class ConversationTests(unittest.TestCase):
         self.assertFalse(result['saved'])
         self.assertEqual(self.memory.history('owner', self.session), ())
         self.assertIsNone(self.memory.sessions('owner')[0]['active'])
+
+    def test_runtime_setup_errors_are_blocked_without_saving_or_leaking_details(self):
+        profile = self.root/'integrations/hermes-inference/profile.json'
+        profile.parent.mkdir(parents=True)
+        digest = hashlib.sha256(b'fixture').hexdigest()
+        profile.write_text(json.dumps({
+            'platform': 'linux-x86_64', 'enabled_tools': [], 'authorized_spend_inr': 0,
+            'container_image': 'sha256:' + SHA, 'python_archive_sha256': digest,
+            'engine_archive_sha256': digest, 'model_file': 'model', 'model_sha256': digest,
+        }))
+        manifest = self.root/'docs/integrations/hermes-source-manifest.json'
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('{"local_sha256": {}}')
+        runtime = self.root/'runtime'
+        runtime.mkdir()
+        with patch('platform.system', return_value='Linux'), patch('platform.machine', return_value='x86_64'), \
+                patch('igris.adapters.native_runtime.require_daemon_limits') as daemon:
+            backend = DockerHermesAdapter(root=self.root)
+            service = ChatService('owner', self.memory, backend)
+            def check(message):
+                report = service.ask('owner', self.session, 'Hello')
+                self.assertEqual(report['mission']['state'], 'blocked')
+                self.assertIn(message, report['reply'])
+                self.assertNotIn('private diagnostic', json.dumps(report))
+                self.assertFalse(report['saved'])
+                self.assertIsNone(self.memory.sessions('owner')[0]['active'])
+                self.assertEqual(self.memory.history('owner', self.session), ())
+            check('runtime files')
+            daemon.assert_not_called()
+            for name in ('cpython3149.tar.gz', 'llama-b11960.tar.gz', 'model'):
+                (runtime/name).write_bytes(b'fixture')
+            daemon.side_effect = FileNotFoundError('private diagnostic')
+            check('Docker')
+            daemon.assert_called_once()
+            (runtime/'model').write_bytes(b'changed')
+            with self.assertRaises(ContractError):
+                backend.probe()
+            daemon.assert_called_once()
 
     def test_backend_unavailable_error_and_cancel_release_pending(self):
         for mode, state in [('unavailable', 'blocked'), ('error', 'failed'), ('stop', None)]:
