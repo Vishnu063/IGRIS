@@ -28,6 +28,7 @@ def main():
     raise TimeoutError('Real single-task UI condition not reached.')
    wait(lambda:browser.evaluate(page,"!document.getElementById('owner').hidden"));browser.evaluate(page,"document.getElementById('new').click()");wait(lambda:len(control.memory.sessions('owner'))==1)
    def send(text,mode='chat'):
+    wait(lambda:browser.evaluate(page,"!document.getElementById('send').disabled"))
     browser.evaluate(page,"document.getElementById('mode').value="+json.dumps(mode)+";document.getElementById('prompt').value="+json.dumps(text)+";document.getElementById('chat').requestSubmit()")
    send('Explain safe software development in detail.');wait(model_running,45);wait(lambda:browser.evaluate(page,"JSON.parse(document.getElementById('status').textContent).foreground.active!==null"));active=foreground.active.task_id;tick=time.monotonic();browser.evaluate(page,"document.getElementById('cancel-task').click()");wait(lambda:foreground.lookup('owner',active)['status']=='cancelled',20);cancel_seconds=time.monotonic()-tick;assert not model_running() and not control.stop_event.is_set();print('Actual UI foreground cancellation PASS',flush=True)
    send('IGRIS, tell me the current time using your tool.','tools');wait(lambda:bool(control.waiting),180);assert not model_running();assert foreground.snapshot('owner')['state']=='waiting_for_approval'

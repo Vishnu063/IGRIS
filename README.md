@@ -2,10 +2,39 @@
 
 ## Start here
 
-On a Mac with Python 3.11 or newer, double-click **Start-IGRIS.command** in this checkout.
-You can also run **`python3 start.py`** in Terminal from the repository folder.
-The menu checks local files, lists missing components and lets you choose one action.
-Press Enter to leave. Opening the menu starts no services and records no audio.
+### Apple Silicon Mac
+
+You need Git, native Python 3.11+, macOS 13+, 8 GiB of RAM and at least 20 GiB free.
+From Terminal, clone into a new folder and run the shortcut. Keep previous checkouts.
+
+```sh
+git clone -b fix/hermes-runtime-diagnostics https://github.com/Vishnu063/IGRIS.git "$HOME/IGRIS-Chat" && "$HOME/IGRIS-Chat/Start-IGRIS.command"
+```
+
+**First use** — Review the setup summary and type `yes` to install. The installer prepares
+the dedicated Lima VM, local model, private accounts and workspace. Expect several GB of
+downloads. It runs verification before exporting credentials or starting chat. If a known
+legacy VM needs a forwarding change, review the inspection first. Only `migrate` authorizes
+a snapshot, shutdown and policy update for that VM. Press Enter to leave it unchanged.
+Unknown or partial configurations stop for review. [Mac setup and recovery](docs/delivery/native-mac-guide.md).
+
+**Daily use** — Double-click **Start-IGRIS.command** inside IGRIS-Chat. The dashboard
+opens in your default browser when it requests authentication. If needed open
+http://127.0.0.1:8765. Sign in as `owner` with the first value under `owner` in the
+private `dashboard-accounts.json` file shown by the launcher. Never share that file.
+Keep Terminal open. Ctrl+C stops the dedicated VM. This is a development build.
+Apple Silicon installation, model performance and microphone quality still require local verification.
+
+**Chat** — Type directly or choose a starter. Enter sends and Shift+Enter adds a line.
+Choose a language for ordinary chat or let the assistant match your message.
+Follow-ups use up to six completed exchanges within the context limit. Choose a previous
+conversation to continue it. Specialist requests and tools retain their separate approval controls.
+
+### Other commands
+
+Run **`python3 start.py`** for the manual menu. It starts no services on opening.
+Voice is optional and uses the separate Mac voice helper.
+The single-step installer requires a Git checkout. A source ZIP can show the menu but cannot bootstrap the guest.
 
 | Goal | Shortcut | What to expect |
 | --- | --- | --- |
