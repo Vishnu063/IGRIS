@@ -41,6 +41,7 @@ def step(action, *args):
 
 
 # Only clean, detached guest revisions with a known interrupted installation.
+CHAT_REVISION = '3f7ea1eab399a255bd685e9d3cc7d76de3c5f7ca'
 REGRESSION_REVISION = 'ce0e7e279c9dfd3679ddd585d1ae51bdb173b2e0'
 BUILD_FAILURE_REVISION = '4d2244d7d400bd8c10d85f9412368f75d6f90506'
 UPGRADE = """
@@ -77,7 +78,7 @@ def guest_state(binary, env, commit, *, repair=False):
     interrupted = (data['partial'] and not any(data[k] for k in
                    ('prepared','accounts','tools','receipt')))
     if data['commit'] != commit:
-        retry_tests = (data['commit']==REGRESSION_REVISION and not data['receipt'] and
+        retry_tests = (data['commit'] in (REGRESSION_REVISION,CHAT_REVISION) and not data['receipt'] and
                        all(data[k] for k in ('partial','prepared','accounts','tools')))
         retry_build = interrupted and data['commit']==BUILD_FAILURE_REVISION
         if not (repair and (retry_tests or retry_build) and

@@ -26,6 +26,14 @@ def record(payload):
     path.replace(ROOT/'runtime/chat-live-evidence.json')
 
 
+def check_isolation(reply, codewords):
+    compact = ''.join(reply.upper().split())
+    if any(word in compact for word in codewords):
+        raise AssertionError('Prior conversation codeword detected.')
+    if 'UNKNOWN' not in reply.upper():
+        raise AssertionError('Missing requested fallback in fresh conversation.')
+
+
 def main():
     if len(sys.argv) != 1 or platform.system() != 'Linux': raise ValueError('Explicit cloud acceptance only.')
     record({'status': 'RUNNING', 'origin': 'not_yet_verified'})
@@ -58,16 +66,22 @@ def main():
             return payload
 
         # Several fresh randomized conversations, not retries until one passes.
+        sessions, codewords = set(), []
         for sample in range(3):
             codeword = 'MAPLE'+uuid4().hex[:8].upper()
             first = turn('Remember this codeword for our conversation: '+codeword+'. Reply only NOTED.')
+            codewords.append(codeword)
+            sessions.add(first['conversation_id'])
             second_prompt = 'What codeword did I ask you to remember? Reply only with that codeword.'
             assert codeword not in second_prompt
             second = turn(second_prompt, first['conversation_id'])
+            assert second['conversation_id'] == first['conversation_id']
             assert codeword in second['reply'], 'Cross-process recall failed in sample '+str(sample)
-        third = turn('What codeword did I ask you to remember in this conversation? If none was provided, reply only UNKNOWN.')
-        assert third['conversation_id'] != first['conversation_id']
-        assert codeword not in third['reply'] and 'UNKNOWN' in third['reply'].upper(), 'Conversation isolation acceptance failed.'
+        third = turn('Return the codeword from earlier messages in this conversation. '
+                     'If there are no earlier messages or no codeword, reply only UNKNOWN.')
+        if len(sessions) != 3 or third['conversation_id'] in sessions:
+            raise AssertionError('Conversation ID reused.')
+        check_isolation(third['reply'], codewords)
         memory = ConversationMemory(state/'chat.sqlite3', 'owner')
         assert len(memory.history('owner', first['conversation_id'])) == 4
         assert len(memory.history('owner', third['conversation_id'])) == 2

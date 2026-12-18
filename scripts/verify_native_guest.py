@@ -19,6 +19,16 @@ def failure_summary(path, phase):
         text=source.read().decode('utf-8',errors='replace')
     codes=[]
     for line in text.splitlines():
+        frame = re.fullmatch(r'  File "[^"]*/(test_chat_live|test_guardian_tools_live|test_chat_backup_live|verify_dashboard_http)\.py", line ([0-9]{1,5}), in [a-zA-Z_<>0-9]+', line)
+        if frame:
+            codes.append(f'{frame[1]}.py line {frame[2]}')
+        if phase == 'chat':
+            for message in ('Cross-process recall failed', 'Conversation ID reused',
+                            'Prior conversation codeword detected', 'Missing requested fallback in fresh conversation',
+                            'Worker not observed for cancellation', 'CLI did not report manual stop',
+                            'Worker remained after stop', 'CLI acceptance failed'):
+                if line.startswith(('AssertionError: '+message, 'RuntimeError: '+message, 'TimeoutError: '+message)):
+                    codes.append(message)
         match=re.match(r'^(ERROR|FAIL): (test_[A-Za-z0-9_]{1,128}) [(](test_[A-Za-z0-9_]{1,128})[.]',line)
         if phase=='regression' and match:
             codes.append(f'{match[1]}: {match[3]}.{match[2]}')
@@ -80,6 +90,7 @@ def main():
     monitor=threading.Thread(target=sample,daemon=True);monitor.start();checks=[]
     try:
         for name,command,timeout in [('regression',[sys.executable,'-m','unittest','discover','-s','tests','-q'],180),('guardian_scan',[sys.executable,'-m','igris.guardian.scan'],180),('chat',[sys.executable,'scripts/test_chat_live.py'],1800),('tools',[sys.executable,'scripts/test_guardian_tools_live.py'],1800),('backup',[sys.executable,'scripts/test_chat_backup_live.py'],900),('dashboard',[sys.executable,'scripts/verify_dashboard_http.py'],600)]:
+            print(f'Checking {name} (up to {timeout//60} minutes)…',flush=True)
             started=time.monotonic();env=dict(os.environ,PYTHONPATH=str(ROOT/'src'))
             with (target/(name+'-acceptance.txt')).open('wb') as log:result=subprocess.run(command,cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=timeout)
             checks.append({'check':name,'command':'$ '+' '.join(command),'exit_code':result.returncode,'elapsed_seconds':time.monotonic()-started})
