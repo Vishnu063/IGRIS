@@ -5,7 +5,8 @@ from pathlib import Path
 import pty
 import sys
 import tempfile
-import threading
+import select
+from concurrent.futures import ThreadPoolExecutor
 import time
 import unittest
 from uuid import uuid4
@@ -126,16 +127,30 @@ class InteractiveApprovalTests(unittest.TestCase):
         master,slave=pty.openpty();self.addCleanup(os.close,master);self.addCleanup(os.close,slave)
         terminal=TerminalReview(fd=slave);self.addCleanup(terminal.close)
         review=ActionReview('x'*32,'a'*32,'b'*32,'{"operation":"get_current_time","arguments":{}}','{}',str(self.workspace),'c'*64,time.time()+300,time.monotonic()+60,'owner')
-        for answer,expected in (('APPROVE '+review.digest[:12],'approve'),('REJECT','reject'),('APPROVE','cancelled')):
-            result=[]
-            thread=threading.Thread(target=lambda:result.append(terminal.choose(review,timeout=2)))
-            thread.start();shown=os.read(master,8192)
-            self.assertIn(b'OWNER ACTION REVIEW',shown)
-            os.write(master,(answer+'\n').encode());thread.join(3)
-            self.assertEqual(result,[expected])
-            # Drain canonical terminal echo before the next displayed review.
-            import select
-            while select.select([master],[],[],.02)[0]:os.read(master,8192)
+        prompt = b'Type APPROVE ' + review.digest[:12].encode() + b' or REJECT (anything else cancels): '
+        # PTYs can split a single write anywhere. Force short reads, including
+        # across the challenge, and wait for the entire prompt before replying.
+        # Join the reader before descriptor cleanup, even on assertion failure.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            for answer,expected in (('APPROVE '+review.digest[:12],'approve'),('REJECT','reject'),('APPROVE','cancelled')):
+                with self.subTest(decision=expected):
+                    result = pool.submit(terminal.choose, review, timeout=5)
+                    deadline = time.monotonic() + 5
+                    shown = bytearray()
+                    while not shown.endswith(prompt):
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+                            if result.done():
+                                result.result()  # Surface any exception from the terminal reader.
+                            self.fail('Timed out waiting for the complete review prompt.')
+                        chunk = os.read(master, 8)
+                        self.assertTrue(chunk, 'Terminal closed before displaying the challenge.')
+                        shown.extend(chunk)
+                        self.assertLessEqual(len(shown), 8192)
+                    self.assertIn(b'OWNER ACTION REVIEW', shown)
+                    self.assertIn(review.digest.encode(), shown)
+                    os.write(master, (answer+'\n').encode())
+                    self.assertEqual(result.result(timeout=6), expected)
         self.assertEqual(terminal.choose(review,timeout=.01),'timed_out')
         read,write=os.pipe()
         try:

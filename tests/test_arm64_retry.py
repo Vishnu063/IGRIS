@@ -94,7 +94,7 @@ class RetryTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][-2:],[app.BUILD_FAILURE_REVISION,new])
 
     def test_retry_after_regression_preserves_accounts_runtime_and_no_receipt(self):
-        for old in (app.REGRESSION_REVISION,app.CHAT_REVISION):
+        for old in (app.REGRESSION_REVISION,app.CHAT_REVISION,app.TERMINAL_REVISION):
             with self.subTest(old=old):
                 self.check_prepared_retry(old)
 
