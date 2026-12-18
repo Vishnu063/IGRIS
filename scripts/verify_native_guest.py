@@ -3,7 +3,7 @@
 Run on the actual guest after preparation. --cloud-x86 is a separately labelled
 Linux regression campaign and can NEVER satisfy the ARM64 startup gate.
 """
-import argparse,hashlib,json,os,platform,subprocess,sys,threading,time
+import argparse,hashlib,json,os,platform,re,subprocess,sys,threading,time
 from datetime import datetime,timezone
 from pathlib import Path
 from uuid import uuid4
@@ -11,6 +11,21 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'src'))
 from igris.adapters.native_runtime import digest
 from igris.memory import private_file
 from verify_guardian_kernel import verify as kernel_verify
+
+def failure_summary(path, phase):
+    """Show test identifiers or exception classes, never raw diagnostic text."""
+    with path.open('rb') as source:
+        source.seek(max(0,os.fstat(source.fileno()).st_size-262144))
+        text=source.read().decode('utf-8',errors='replace')
+    codes=[]
+    for line in text.splitlines():
+        match=re.match(r'^(ERROR|FAIL): (test_[A-Za-z0-9_]{1,128}) [(](test_[A-Za-z0-9_]{1,128})[.]',line)
+        if phase=='regression' and match:
+            codes.append(f'{match[1]}: {match[3]}.{match[2]}')
+        elif re.match(r'^[A-Za-z][A-Za-z0-9_.]{0,70}(Error|Exception|Denied|Unavailable):',line):
+            codes.append(line.partition(':')[0])
+    return list(dict.fromkeys(codes))[:24]
+
 
 def source_digest():
     sha=hashlib.sha256()
@@ -69,7 +84,10 @@ def main():
             with (target/(name+'-acceptance.txt')).open('wb') as log:result=subprocess.run(command,cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=timeout)
             checks.append({'check':name,'command':'$ '+' '.join(command),'exit_code':result.returncode,'elapsed_seconds':time.monotonic()-started})
             print(name+': '+('PASS' if result.returncode==0 else 'FAIL'),flush=True)
-            if result.returncode:raise RuntimeError('Acceptance failed: '+name+'; retained private log. No startup receipt granted.')
+            if result.returncode:
+                for code in failure_summary(target/(name+'-acceptance.txt'),name):
+                    print('  '+code,flush=True)
+                raise RuntimeError('Acceptance failed: '+name+'; retained private log. No startup receipt granted.')
     finally:done.set();monitor.join(2)
     result={'status':'PASS','architecture':machine,'guest_only':True,'mac_host_acceptance':'BLOCKED: requires actual host measurements and human voice acceptance','tested_at_utc':datetime.now(timezone.utc).isoformat(),'tested_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'working_tree_clean':not bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip()),'source_digest':source_digest(),'kernel':proof,'image':adapter.profile['container_image'],'checks':checks,'peak_guest_estimated_used_bytes':max(row['MemTotal']-row['MemAvailable'] for row in samples),'peak_guest_swap_used_bytes':max(row['SwapTotal']-row['SwapFree'] for row in samples),'memory_method':'Guest /proc/meminfo sampled every 0.5 seconds; not host VM RSS, unique physical RAM or Mac swap.','voice_human_acceptance':False}
     path=private_file(receipt_path,create=not receipt_path.exists());path.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))

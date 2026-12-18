@@ -20,7 +20,11 @@ class ProbeEvidenceTests(unittest.TestCase):
             destination.write_text('{"status":"PASS","origin":"old_test_result"}')
             (root/'integrations/hermes-inference').mkdir(parents=True)
             (root/'integrations/hermes-inference/profile.json').write_bytes((ROOT/'integrations/hermes-inference/profile.json').read_bytes())
-            with patch.object(probe, 'ROOT', root), patch.object(probe.sys, 'argv', ['probe']), patch.object(probe.subprocess, 'run') as docker:
+            # Exercise the x86 cloud probe's missing-assets path independently of the host.
+            with patch.object(probe, 'ROOT', root), patch.object(probe.sys, 'argv', ['probe']), \
+                    patch.object(probe.platform, 'machine', return_value='x86_64'), \
+                    patch.object(probe.platform, 'system', return_value='Linux'), \
+                    patch.object(probe.sys, 'platform', 'linux'), patch.object(probe.subprocess, 'run') as docker:
                 with self.assertRaises(RuntimeAssetsUnavailable): probe.run()
                 docker.assert_not_called()
             current = json.loads(destination.read_text())
@@ -28,3 +32,11 @@ class ProbeEvidenceTests(unittest.TestCase):
             self.assertEqual(current['error_class'], 'RuntimeAssetsUnavailable')
             self.assertNotEqual(current['origin'], 'old_test_result')
             self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+
+            with patch.object(probe, 'ROOT', root), patch.object(probe.sys, 'argv', ['probe']), \
+                    patch.object(probe.platform, 'machine', return_value='aarch64'), \
+                    patch.object(probe.subprocess, 'run') as docker:
+                with self.assertRaisesRegex(SystemExit, 'Manual Linux cloud probe only'):
+                    probe.run()
+                docker.assert_not_called()
+            self.assertEqual(json.loads(destination.read_text())['status'], 'FAIL')

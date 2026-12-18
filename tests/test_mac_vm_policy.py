@@ -55,7 +55,9 @@ runpy.run_path(sys.argv[0],run_name='__main__')
         (root/'manifest.json').write_text(json.dumps(manifest))
         instance_dir = root/'vm-state/igris'
         instance_dir.mkdir(parents=True)
+        # Match Lima's 0644 configuration even when the guest umask is 0002.
         (instance_dir/'lima.yaml').write_bytes(original)
+        (instance_dir/'lima.yaml').chmod(0o644)
         (instance_dir/'disk').write_bytes(b'preserve guest disk')
         (root/'owner-notes.txt').write_text('preserve owner notes')
         instance = archive_fixtures.MacArchiveTests().instance(root)

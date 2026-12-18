@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys,'path',[str(ROOT/'scripts'),*sys.path]):
     import easy_mac as app
     import prepare_arm64_runtime as prepare
+    from verify_native_guest import failure_summary
 
 
 class RetryTests(unittest.TestCase):
@@ -91,6 +92,30 @@ class RetryTests(unittest.TestCase):
             self.assertEqual(app.guest_state('lima',{},new,repair=True)['commit'],new)
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][-2:],[app.BUILD_FAILURE_REVISION,new])
+
+    def test_retry_after_regression_preserves_accounts_runtime_and_no_receipt(self):
+        old=app.REGRESSION_REVISION
+        current='a'*40
+        before=dict(commit=old,partial=True,prepared=True,accounts=True,tools=True,receipt=False)
+        with patch.object(app,'inspect_instance',return_value={'status':'Running'}), \
+                patch.object(app.subprocess,'run') as run, patch.object(app.subprocess,'check_output') as probe:
+            for invalid in ({'receipt':True},{'accounts':False},{'tools':False},{'prepared':False}):
+                probe.return_value=json.dumps(dict(before,**invalid))
+                with self.assertRaises(app.Blocked):
+                    app.guest_state('lima',{},current,repair=True)
+            run.assert_not_called()
+            probe.side_effect=[json.dumps(before),json.dumps(dict(before,commit=current))]
+            result=app.guest_state('lima',{},current,repair=True)
+            self.assertEqual(result,dict(before,commit=current))
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0][-2:],[old,current])
+
+    def test_failure_summary_does_not_show_messages_paths_or_parameters(self):
+        path=self.root/'log'
+        path.write_text('ERROR: test_example (test_guest.Group.test_example) (param=private)\n'
+                        '  File "/home/private"\nRuntimeError: private data\n')
+        self.assertEqual(failure_summary(path,'regression'),['ERROR: test_guest.test_example','RuntimeError'])
+        self.assertEqual(failure_summary(path,'chat'),['RuntimeError'])
 
     def test_real_detached_git_update_preserves_cache_and_refuses_dirty_checkout(self):
         repo=self.root/'IGRIS'

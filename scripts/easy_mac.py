@@ -40,7 +40,8 @@ def step(action, *args):
         raise Blocked(f'{action} did not complete. Existing files are preserved. Review the message above.')
 
 
-# Only upgrade the clean, detached guest that stopped at the old ARM64 build.
+# Only clean, detached guest revisions with a known interrupted installation.
+REGRESSION_REVISION = 'ce0e7e279c9dfd3679ddd585d1ae51bdb173b2e0'
 BUILD_FAILURE_REVISION = '4d2244d7d400bd8c10d85f9412368f75d6f90506'
 UPGRADE = """
 from pathlib import Path
@@ -76,12 +77,16 @@ def guest_state(binary, env, commit, *, repair=False):
     interrupted = (data['partial'] and not any(data[k] for k in
                    ('prepared','accounts','tools','receipt')))
     if data['commit'] != commit:
-        if not (repair and interrupted and data['commit']==BUILD_FAILURE_REVISION and
+        retry_tests = (data['commit']==REGRESSION_REVISION and not data['receipt'] and
+                       all(data[k] for k in ('partial','prepared','accounts','tools')))
+        retry_build = interrupted and data['commit']==BUILD_FAILURE_REVISION
+        if not (repair and (retry_tests or retry_build) and
                 re.fullmatch('[a-f0-9]{40}',commit)):
             raise Blocked('Unexpected guest revision. Existing installation preserved.')
-        print('Updating the interrupted guest build to the exact Mac checkout…',flush=True)
+        print('Updating guest verification and preserving the prepared runtime…' if retry_tests
+              else 'Updating the interrupted guest build to the exact Mac checkout…',flush=True)
         subprocess.run([binary,'shell','igris','python3','-c',UPGRADE,
-                        BUILD_FAILURE_REVISION,commit],env=env,check=True,timeout=180)
+                        data['commit'],commit],env=env,check=True,timeout=180)
         return guest_state(binary,env,commit)
     if (data['partial'] != data['prepared'] and not interrupted) or data['accounts'] != data['tools']:
         raise Blocked('Incomplete guest installation. Review the existing files before continuing.')
@@ -152,7 +157,7 @@ def main():
         return start()
 
     print('This will complete missing steps for the dedicated IGRIS VM and start local chat.')
-    print('A clean guest interrupted by the libgomp1 build will be updated. Verified downloads are reused.')
+    print('Known interrupted guest checkouts will be updated. Existing model files and accounts are reused.')
     print('Downloads may include Lima, Ubuntu, Docker packages and a 1.28 GB model.')
     print('Allow 20 GiB free. The VM uses 4 GiB RAM. Verification may take many minutes.')
     print('Chat history stays in the guest. No paid APIs, microphone or login item.')

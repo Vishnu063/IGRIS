@@ -169,6 +169,8 @@ def perform(args,root):
         subprocess.run(shell+['sudo','systemctl','start','docker.service'],env=env,check=True,timeout=90)
         return subprocess.run(shell+['sg','docker','-c','python3 IGRIS/scripts/prepare_arm64_runtime.py --allow-downloads'],env=env,check=False).returncode
     if args.action=='verify-guest':
+        # A failed verification stops the VM. Guest Docker does not autostart.
+        subprocess.run(shell+['sudo','systemctl','start','docker.service'],env=env,check=True,timeout=90)
         samples=[measure_host(instance)];process=subprocess.Popen(shell+['sg','docker','-c','python3 IGRIS/scripts/verify_native_guest.py'],env=env)
         interrupted=False
         try:
